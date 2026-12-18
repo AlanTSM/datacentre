@@ -1518,7 +1518,7 @@ padding:2px 8px;border-radius:999px;font-size:11px}
         document.getElementById('comparePlayer2').value = '';
         document.getElementById('compareSuggestions1').innerHTML = '';
         document.getElementById('compareSuggestions2').innerHTML = '';
-        document.getElementById('compareTable').innerHTML = dcCompareRadar(selectedPlayer1, selectedPlayer2) + ('');
+        document.getElementById('compareTable').innerHTML = '';
         selectedPlayer1 = null;
         selectedPlayer2 = null;
         compareSelectedSuggestionIndex1 = -1;
@@ -1756,8 +1756,8 @@ padding:2px 8px;border-radius:999px;font-size:11px}
                 player1Raw = rank1 !== '-' ? rank1 : null;
                 player2Raw = rank2 !== '-' ? rank2 : null;
             } else if (stat.key === 'market_value') {
-                player1Value = selectedPlayer1 ? selectedPlayer1.market_value.toFixed(2).replace('.', ',') + 'M' : '-';
-                player2Value = selectedPlayer2 ? selectedPlayer2.market_value.toFixed(2).replace('.', ',') + 'M' : '-';
+                player1Value = selectedPlayer1 ? fmtNum(selectedPlayer1.market_value) + 'M' : '-';
+                player2Value = selectedPlayer2 ? fmtNum(selectedPlayer2.market_value) + 'M' : '-';
                 player1Raw = selectedPlayer1 ? selectedPlayer1.market_value : null;
                 player2Raw = selectedPlayer2 ? selectedPlayer2.market_value : null;
             } else {
@@ -1808,7 +1808,7 @@ padding:2px 8px;border-radius:999px;font-size:11px}
             `;
         });
         content += '</tbody></table>';
-        tableContainer.innerHTML = content;
+        tableContainer.innerHTML = dcCompareRadar(selectedPlayer1, selectedPlayer2) + content;
         checkHighlightVisibility();
     }
 
@@ -2119,6 +2119,17 @@ padding:2px 8px;border-radius:999px;font-size:11px}
                     }
                 });
             }
+        });
+        // Bonus por ranking de plantilla (media del atributo principal), como en el Buscador
+        const byTeam = {};
+        allPlayers.forEach(pl => { (byTeam[pl.team] = byTeam[pl.team] || []).push(pl); });
+        const ranked = Object.entries(byTeam)
+            .map(([team, list]) => ({ team, avg: list.reduce((a, pl) => a + Math.max(pl.st, pl.tk, pl.ps, pl.sh), 0) / list.length }))
+            .sort((a, b) => b.avg - a.avg);
+        ranked.forEach((entry, i) => {
+            const frac = (i + 1) / ranked.length;
+            const bonus = frac <= 0.2 ? 1.2 : (frac <= 0.4 ? 1.1 : (frac <= 0.6 ? 1.05 : 1));
+            byTeam[entry.team].forEach(pl => { pl.market_value = calculatePlayerValue(pl, bonus); });
         });
         return allPlayers;
     }
@@ -2958,7 +2969,7 @@ padding:2px 8px;border-radius:999px;font-size:11px}
         let statsHtml = `
             <div class="player-popup-stat">
                 <span class="player-popup-stat-name">Partidos jugados:</span>
-                <span class="player-popup-stat-value">${player.gam}</span>
+                <span class="player-popup-stat-value">${fmtNum(player.gam)}</span>
             </div>
         `;
         
@@ -2966,30 +2977,30 @@ padding:2px 8px;border-radius:999px;font-size:11px}
             statsHtml += `
                 <div class="player-popup-stat">
                     <span class="player-popup-stat-name">Goles encajados:</span>
-                    <span class="player-popup-stat-value">${player.con}</span>
+                    <span class="player-popup-stat-value">${fmtNum(player.con)}</span>
                 </div>
                 <div class="player-popup-stat">
                     <span class="player-popup-stat-name">Paradas:</span>
-                    <span class="player-popup-stat-value">${player.sav}</span>
+                    <span class="player-popup-stat-value">${fmtNum(player.sav)}</span>
                 </div>
                 <div class="player-popup-stat">
                     <span class="player-popup-stat-name">MVP del partido:</span>
-                    <span class="player-popup-stat-value">${player.mom}</span>
+                    <span class="player-popup-stat-value">${fmtNum(player.mom)}</span>
                 </div>
             `;
         } else {
             statsHtml += `
                 <div class="player-popup-stat">
                     <span class="player-popup-stat-name">Goles:</span>
-                    <span class="player-popup-stat-value">${player.gls}</span>
+                    <span class="player-popup-stat-value">${fmtNum(player.gls)}</span>
                 </div>
                 <div class="player-popup-stat">
                     <span class="player-popup-stat-name">Asistencias:</span>
-                    <span class="player-popup-stat-value">${player.ass}</span>
+                    <span class="player-popup-stat-value">${fmtNum(player.ass)}</span>
                 </div>
                 <div class="player-popup-stat">
                     <span class="player-popup-stat-name">MVP del partido:</span>
-                    <span class="player-popup-stat-value">${player.mom}</span>
+                    <span class="player-popup-stat-value">${fmtNum(player.mom)}</span>
                 </div>
             `;
         }
@@ -3015,7 +3026,7 @@ padding:2px 8px;border-radius:999px;font-size:11px}
                 allStatsHtml += `
                     <div class="player-popup-stat">
                         <span class="player-popup-stat-name">${title}:</span>
-                        <span class="player-popup-stat-value">${value}</span>
+                        <span class="player-popup-stat-value">${fmtNum(value)}</span>
                     </div>
                 `;
             });
@@ -3027,7 +3038,7 @@ padding:2px 8px;border-radius:999px;font-size:11px}
                 allStatsHtml += `
                     <div class="player-popup-stat">
                         <span class="player-popup-stat-name">${title}:</span>
-                        <span class="player-popup-stat-value">${value}</span>
+                        <span class="player-popup-stat-value">${fmtNum(value)}</span>
                     </div>
                 `;
             });
@@ -3319,7 +3330,7 @@ padding:2px 8px;border-radius:999px;font-size:11px}
         popup.classList.add('visible');
     }
     
-    function calculatePlayerValue(player) {
+    function calculatePlayerValue(player, teamBonus = 1) {
         var attrs = [player.st, player.tk, player.ps, player.sh];
         var maxAttr = Math.max(...attrs);
         var positionIndex = attrs.indexOf(maxAttr);
@@ -3436,11 +3447,13 @@ padding:2px 8px;border-radius:999px;font-size:11px}
         var agePenalty = player.age > 35 ? -ageGt35Penalty : (player.age > 30 ? -ageGt30Penalty : 0);
         var totalValue = base + ageBonus + secAttrBonus + expBonus + secExpTotalBonus + agePenalty;
         
-        // Bonus por atributos mayores a 24
-        if (maxAttr > 24) {
-            totalValue += (maxAttr - 24) * 10;
-        }
-        
+        if (maxAttr >= 25) totalValue += (maxAttr - 24) * 10;
+        // Mismo sistema que el Buscador de jugadores:
+        // GK x0,5, DF x1, MF x1,10, FW x1,20; juventud 25 x1,02 ... 18- x1,16; bonus de plantilla
+        const positionMultiplier = [0.5, 1, 1.10, 1.20][positionIndex];
+        const youthMultiplier = player.age <= 18 ? 1.16 : (player.age <= 25 ? 1 + (26 - player.age) * 0.02 : 1);
+        totalValue = totalValue * positionMultiplier * youthMultiplier * teamBonus;
+        totalValue = Math.round(totalValue * 2) / 2;
         return Math.max(totalValue, 0);
     }
     
