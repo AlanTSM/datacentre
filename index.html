@@ -62,6 +62,11 @@ padding:2px 8px;border-radius:999px;font-size:11px}
 .formation-picker button{padding:.45rem .9rem;font-size:.85rem}
 .formation-picker button.active{background:rgba(0,229,138,.22);border-color:var(--primary-color);color:#00e58a}
 @media (max-width:768px){.field-container{height:520px}.player-circle{width:48px;height:48px}.player-circle img{width:44px;height:44px}}
+
+.team-bar{height:5px;border-radius:99px;background:rgba(255,255,255,.10);margin:2px 0 7px 30px;overflow:hidden}
+.team-bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#00e58a,#00c9a7)}
+.bench-title{margin:14px 0 6px;font-size:.8rem;font-weight:800;text-transform:uppercase;letter-spacing:.6px;color:#b9aede}
+.compare-radar-wrap{text-align:center;margin:6px 0 2px}
 </style>
 <div class="container">
            
@@ -171,6 +176,8 @@ padding:2px 8px;border-radius:999px;font-size:11px}
                     <em class="fas fa-star"> </em> Mejores por posición    
             </button>
                      
+            <button id="shareButton" type="button"><em class="fas fa-link"> </em> Copiar enlace</button>
+            <button id="soundButton" type="button">Sonido: sí</button>
             <button class="compare" id="compareButton">
                     <em class="fas fa-balance-scale"> </em> Comparar jugadores    
             </button>
@@ -430,8 +437,323 @@ padding:2px 8px;border-radius:999px;font-size:11px}
 
     // Caché para datos de temporadas
     const dataCache = {};
+    const dateCache = {}; // Fecha de actualización de cada temporada cacheada
 
     // Detectar tema del sistema
+
+    function fmtNum(v) {
+        if (v === null || v === undefined || v === '' || isNaN(v)) return v;
+        const neg = v < 0; const a = Math.abs(v);
+        const txt = Number.isInteger(a) ? String(a) : a.toFixed(2).replace('.', ',');
+        const [ent, dec] = txt.split(',');
+        return (neg ? '-' : '') + ent.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + (dec ? ',' + dec : '');
+    }
+    /* Sonidos sintetizados por código (WebAudio), sin archivos ni copyright */
+    let dcSoundOn = localStorage.getItem('tsm-sonido') !== '0';
+    let dcAudio = null;
+    function dcTone(f, d, dur) {
+        if (!dcSoundOn) return;
+        try {
+            dcAudio = dcAudio || new (window.AudioContext || window.webkitAudioContext)();
+            if (dcAudio.state === 'suspended') dcAudio.resume();
+            const t = dcAudio.currentTime + d, o = dcAudio.createOscillator(), g = dcAudio.createGain();
+            o.type = 'sine'; o.frequency.setValueAtTime(f, t);
+            g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.04, t + .012);
+            g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+            o.connect(g).connect(dcAudio.destination); o.start(t); o.stop(t + dur + .05);
+        } catch (e) {}
+    }
+    function dcSound(kind) {
+        if (kind === 'compare') [523.25,659.25,783.99,1046.5].forEach((f,i) => dcTone(f, i*.07, .22));
+        else if (kind === 'open') { dcTone(523.25,0,.16); dcTone(783.99,.06,.2); }
+        else dcTone(740,0,.09);
+    }
+    const ESMS_TO_GLOBE = {
+        alb:'ALB', ale:'DEU', ger:'DEU', bel:'BEL', bul:'BGR', cro:'HRV',
+        cze:'CZE', rch:'CZE', den:'DNK', din:'DNK', esl:'SVN', esp:'ESP',
+        esq:'SVK', fra:'FRA', geo:'GEO', gre:'GRC', hol:'NLD', ned:'NLD',
+        hun:'HUN', irl:'IRL', ita:'ITA', mac:'MKD', mon:'MNE', nor:'NOR',
+        pol:'POL', por:'PRT', rum:'ROU', rus:'RUS', ser:'SRB', srb:'SRB',
+        sue:'SWE', sui:'CHE', tur:'TUR', ucr:'UKR',
+        arg:'ARG', bra:'BRA', can:'CAN', chi:'CHL', col:'COL', dom:'DOM',
+        ecu:'ECU', hon:'HND', jam:'JAM', mex:'MEX', pan:'PAN', par:'PRY',
+        per:'PER', uru:'URY', usa:'USA', ven:'VEN',
+        alg:'DZA', bur:'BFA', cam:'CMR', cdm:'CIV', civ:'CIV', cma:'CIV',
+        egi:'EGY', gha:'GHA', gui:'GIN', mal:'MLI', mar:'MAR', moz:'MOZ',
+        nga:'NGA', nig:'NGA', sen:'SEN', tun:'TUN',
+        bar:'BHR', jap:'JPN', jpn:'JPN', kor:'KOR', uzb:'UZB',
+        ing:'ENG', eng:'ENG', esc:'SCT', sco:'SCT', gal:'WLS', nir:'NIR',
+        arm:'ARM', bih:'BIH', bos:'BIH', crc:'CRI', gab:'GAB', kos:'KOS',
+        rca:'CAF', rdc:'COD', svk:'SVK', svn:'SVN',
+        // Austria/Australia: los jugadores aus/aut de la base son
+        // austriacos; ambos códigos cuentan como Austria en el globo.
+        aus:'AUT', aut:'AUT'
+    };
+    const GLOBE_NAMES = {
+        ALB:'Albania', DEU:'Alemania', BEL:'Bélgica', BGR:'Bulgaria', HRV:'Croacia',
+        CZE:'Chequia', DNK:'Dinamarca', SVN:'Eslovenia', ESP:'España', SVK:'Eslovaquia',
+        FRA:'Francia', GEO:'Georgia', GRC:'Grecia', NLD:'Países Bajos', HUN:'Hungría',
+        IRL:'Irlanda', ITA:'Italia', MKD:'Macedonia del Norte', MNE:'Montenegro',
+        NOR:'Noruega', POL:'Polonia', PRT:'Portugal', ROU:'Rumanía', RUS:'Rusia',
+        SRB:'Serbia', SWE:'Suecia', CHE:'Suiza', TUR:'Turquía', UKR:'Ucrania',
+        ARG:'Argentina', BRA:'Brasil', CAN:'Canadá', CHL:'Chile', COL:'Colombia',
+        DOM:'República Dominicana', ECU:'Ecuador', HND:'Honduras', JAM:'Jamaica',
+        MEX:'México', PAN:'Panamá', PRY:'Paraguay', PER:'Perú', URY:'Uruguay',
+        USA:'Estados Unidos', VEN:'Venezuela', DZA:'Argelia', BFA:'Burkina Faso',
+        CMR:'Camerún', CIV:'Costa de Marfil', EGY:'Egipto', GHA:'Ghana', GIN:'Guinea',
+        MLI:'Mali', MAR:'Marruecos', MOZ:'Mozambique', NGA:'Nigeria', SEN:'Senegal',
+        TUN:'Túnez', BHR:'Baréin', JPN:'Japón', KOR:'Corea del Sur', UZB:'Uzbekistán',
+        ENG:'Inglaterra', SCT:'Escocia', WLS:'Gales', NIR:'Irlanda del Norte',
+        ARM:'Armenia', BIH:'Bosnia y Herzegovina', CRI:'Costa Rica', GAB:'Gabón',
+        KOS:'Kosovo', CAF:'República Centroafricana', COD:'RD del Congo',
+        AUT:'Austria', AUS:'Australia'
+    };
+    const GLOBE_TO_CODES = {};
+    Object.entries(ESMS_TO_GLOBE).forEach(([code, key]) => {
+        (GLOBE_TO_CODES[key] = GLOBE_TO_CODES[key] || []).push(code);
+    });
+
+    function globeCodesForSelection(selection) {
+        const codes = new Set();
+        selection.forEach(key => (GLOBE_TO_CODES[key] || []).forEach(c => codes.add(c)));
+        return codes;
+    }
+    function updateGlobeBadge() {
+        const badge = document.getElementById('globe-badge');
+        if (!badge) return;
+        badge.textContent = globeSelected.size || '';
+        badge.style.display = globeSelected.size ? 'block' : 'none';
+    }
+    function clearGlobeSelection() {
+        globeSelected = new Set();
+        updateGlobeBadge();
+    }
+    function globePlayerCounts() {
+        const counts = {};
+        players.forEach(p => {
+            const key = ESMS_TO_GLOBE[(p.Nat || '').toLowerCase()];
+            if (key) counts[key] = (counts[key] || 0) + 1;
+        });
+        return counts;
+    }
+    /* Banderas SVG propias y simplificadas (sin imágenes externas):
+       diseños geométricos básicos dibujados por código para que todos
+       los países de la lista y todas las nacionalidades tengan bandera. */
+    const FLAG_COLORS = { k:'#161616', w:'#ffffff', r:'#d21034', R:'#8a1538', o:'#f77f00',
+        y:'#ffd100', g:'#007a3d', G:'#046a38', b:'#0057b8', B:'#00247d', s:'#74acdf',
+        t:'#00a9ce', n:'#8a1538', p:'#ef3340', m:'#7b2d26', e:'#009b77', a:'#f4c430',
+        c:'#00b2a9', d:'#003da5', i:'#009246', j:'#ce2b37', l:'#78be20', u:'#6cace4' };
+    const FLAG_SPECS = {
+        AFG:'v:krg', ALB:'o:r k', DEU:'h:kry', AGO:'h:rk', ATA:'o:b w', SAU:'o:G w',
+        DZA:'v:gw|*r', ARG:'h:sws|oy', ARM:'h:rbo', AUS:'c:B b|*w', AUT:'h:rwr',
+        AZE:'h:brg|*w', BHS:'t:k tyt', BGD:'o:g r', BHR:'vw:w2r3', BLZ:'hw:b1r1b4r1b1',
+        BEN:'l:g yr', BTN:'d:oy', BLR:'hw:r2g1', MMR:'h:ygr|*w', BOL:'h:ryg',
+        BIH:'t:y bbb', BWA:'hw:s3w1k2w1s3', BRA:'o:g y', BRN:'d:yk', BGR:'h:wgr',
+        BFA:'h:rg|*y', BDI:'s:w rg', BEL:'v:kyr', KHM:'hw:b1r2b1', CMR:'v:gry|*y',
+        CAN:'vw:r1w2r1|*r', QAT:'vw:w2R3', TCD:'v:byr', CZE:'t:b wr', CHL:'c:b wr|*w',
+        CHN:'c:r rrr|*y', CYP:'o:w o', COL:'hw:y2br', COG:'d:gr|/y', PRK:'hw:b1w1r3w1b1',
+        KOR:'o:w r', CRI:'hw:bwr2wb', CIV:'v:owg', HRV:'h:rwb', CUB:'t:r bwbwb|*w',
+        DNK:'n:r w', TLS:'t:k rrr', ECU:'hw:y2br', EGY:'h:r w k', SLV:'h:bwb',
+        ARE:'l:r g w k', ERI:'t:r g b', SCT:'s:b w', SVK:'h:wbr', SVN:'h:wbr',
+        ESP:'hw:r1y2r1', USA:'c:B rwrwrwr', EST:'h:bk w', SWZ:'hw:b1y1r2y1b1',
+        ETH:'h:ygr|og', PHL:'t:w br|*y', FIN:'n:w b', FJI:'c:B sss', FRA:'v:bwr',
+        GAB:'h:gyb', WLS:'h:wg|*r', GMB:'hw:r1w1b2w1g1', GEO:'x:w r', GHA:'h:ryg|*k',
+        GRC:'c:b bwbwbwbwb', GRL:'h:wr|ow', GTM:'v:sws', GIN:'v:ryg', GNQ:'t:b gw r',
+        GNB:'l:r yg|*k', GUY:'t:k ggg', HTI:'h:br', HND:'h:twt|*t', HUN:'h:r w g',
+        IND:'h:owg|ob', IDN:'h:rw', ENG:'x:w r', IRQ:'h:r w k', IRL:'v:gwo',
+        NIR:'x:w r|*r', IRN:'h:g w r', ISL:'n:b w r', FLK:'c:B bbb', SLB:'d:bg|/y',
+        ISR:'hw:b1w3b1|*b', ITA:'v:g w r', JAM:'s:y gk', JPN:'o:w r', JOR:'t:r k w g',
+        KAZ:'o:t y', KEN:'h:k r g', KGZ:'o:r y', KOS:'o:b y', KWT:'t:k g w r',
+        LAO:'hw:r1b2r1|ow', LSO:'h:b w g', LVA:'hw:m2w1m2', LBR:'c:B rwrwrwr|*w',
+        LBY:'hw:r1k2g1|*w', LTU:'h:ygr', LUX:'h:r w s', LBN:'hw:r1w2r1|og',
+        MKD:'o:r y', MDG:'l:w r g', MYS:'c:B rwrwrwr|*y', MWI:'h:k r g|*r',
+        MLI:'v:gyr', MAR:'o:r g', MRT:'hw:r1G3r1|*y', MDA:'v:byr', MNG:'v:rbr|*y',
+        MNE:'o:r y', MOZ:'t:r gky', MEX:'v:g w r', NAM:'d:bg|/r', NPL:'o:b r',
+        NIC:'h:bwb', NGA:'v:g w g', 'X-NorthernCyprus':'hw:w2r1w2r1w2', NOR:'n:r w b',
+        NCL:'h:brg|oy', NZL:'c:B bbb|*r', NER:'h:owg|oo', OMN:'l:r w r g',
+        PAK:'vw:w1G3|*w', PSE:'t:r k w g', PAN:'q:w r b w', PNG:'d:rk|*y',
+        PRY:'h:r w b', NLD:'h:r w b', PER:'v:r w r', POL:'h:w r', PRT:'vw:g2r3|oy',
+        PRI:'t:b rwrwr|*w', COD:'d:s s|/r', CAF:'h:b w g y r', DOM:'x:w br',
+        RWA:'hw:s2yg|oy', ROU:'v:byr', RUS:'h:wbr', SEN:'v:gyr|*g', SRB:'h:r b w',
+        SLE:'h:g w b', SYR:'h:g w k|*r', SOM:'o:s w', 'X-Somaliland':'h:g w r|*k',
+        LKA:'vw:g1o1m4', ZAF:'d:B r|/g', SDN:'t:g r w k', SSD:'t:b k r g|*y',
+        SWE:'n:b y', CHE:'x:r w', SUR:'hw:g2w1r2w1g2|*y', ESH:'t:r k w g',
+        THA:'hw:r1w1b2w1r1', TWN:'c:d rrr|*w', TZA:'d:gb|/k', TJK:'hw:r2w1g2|*y',
+        ATF:'c:B bbb', TGO:'c:r gygyg|*w', TTO:'d:r r|/k', TKM:'o:G w', TUR:'o:r w',
+        TUN:'o:r w', UKR:'h:by', UGA:'h:k y r k y r', URY:'c:w rwrwrwr|oy',
+        UZB:'h:s w g', VUT:'t:k r g', VEN:'h:ybr|*w', VNM:'o:r y', YEM:'h:r w k',
+        DJI:'t:w s g|*r', ZMB:'o:g o', ZWE:'t:k gy r k r y g|*r'
+    };
+    /* Banderas complejas dibujadas a mano en SVG propio (simplificadas pero reconocibles) */
+    const FLAG_CUSTOM = {
+        NOR: '<rect width="60" height="40" fill="#ba0c2f"/><rect x="14" width="12" height="40" fill="#fff"/><rect y="14" width="60" height="12" fill="#fff"/><rect x="17" width="6" height="40" fill="#00205b"/><rect y="17" width="60" height="6" fill="#00205b"/>',
+        ISL: '<rect width="60" height="40" fill="#02529c"/><rect x="14" width="12" height="40" fill="#fff"/><rect y="14" width="60" height="12" fill="#fff"/><rect x="17" width="6" height="40" fill="#dc1e35"/><rect y="17" width="60" height="6" fill="#dc1e35"/>',
+        FIN: '<rect width="60" height="40" fill="#fff"/><rect x="16" width="10" height="40" fill="#002f6c"/><rect y="15" width="60" height="10" fill="#002f6c"/>',
+        SWE: '<rect width="60" height="40" fill="#006aa7"/><rect x="16" width="9" height="40" fill="#fecc00"/><rect y="15.5" width="60" height="9" fill="#fecc00"/>',
+        DNK: '<rect width="60" height="40" fill="#c8102e"/><rect x="16" width="8" height="40" fill="#fff"/><rect y="16" width="60" height="8" fill="#fff"/>',
+        GBR: '<rect width="60" height="40" fill="#012169"/><path d="M0 0L60 40M60 0L0 40" stroke="#fff" stroke-width="8"/><path d="M0 0L60 40M60 0L0 40" stroke="#c8102e" stroke-width="3"/><rect x="24" width="12" height="40" fill="#fff"/><rect y="14" width="60" height="12" fill="#fff"/><rect x="26.5" width="7" height="40" fill="#c8102e"/><rect y="16.5" width="60" height="7" fill="#c8102e"/>',
+        FRO: '<rect width="60" height="40" fill="#fff"/><rect x="14" width="12" height="40" fill="#005eb8"/><rect y="14" width="60" height="12" fill="#005eb8"/><rect x="17" width="6" height="40" fill="#ef3340"/><rect y="17" width="60" height="6" fill="#ef3340"/>',
+        ALA: '<rect width="60" height="40" fill="#005293"/><rect x="14" width="12" height="40" fill="#ffce00"/><rect y="14" width="60" height="12" fill="#ffce00"/><rect x="17" width="6" height="40" fill="#d21034"/><rect y="17" width="60" height="6" fill="#d21034"/>',
+        BRA: '<rect width="60" height="40" fill="#009739"/><polygon points="30,4 54,20 30,36 6,20" fill="#fedD00"/><circle cx="30" cy="20" r="10.5" fill="#012169"/><path d="M20.5 15.5Q31 22 40.5 24.5L39.5 27Q30 24.5 19.8 18Z" fill="#fff"/><circle cx="26" cy="24" r="0.8" fill="#fff"/><circle cx="31" cy="27" r="0.8" fill="#fff"/><circle cx="35" cy="22" r="0.8" fill="#fff"/><circle cx="29" cy="18" r="0.8" fill="#fff"/><circle cx="34" cy="26" r="0.8" fill="#fff"/>',
+        URY: '<rect x="0" y="0.0" width="60" height="4.9" fill="#fff"/><rect x="0" y="4.4" width="60" height="4.9" fill="#0038a8"/><rect x="0" y="8.9" width="60" height="4.9" fill="#fff"/><rect x="0" y="13.3" width="60" height="4.9" fill="#0038a8"/><rect x="0" y="17.8" width="60" height="4.9" fill="#fff"/><rect x="0" y="22.2" width="60" height="4.9" fill="#0038a8"/><rect x="0" y="26.7" width="60" height="4.9" fill="#fff"/><rect x="0" y="31.1" width="60" height="4.9" fill="#0038a8"/><rect x="0" y="35.6" width="60" height="4.9" fill="#fff"/><rect width="24" height="17.8" fill="#fff"/><path d="M12 8.9L19.0 8.9" stroke="#fcd116" stroke-width="1.4"/><path d="M12 8.9L18.5 11.6" stroke="#fcd116" stroke-width="1.4"/><path d="M12 8.9L16.9 13.8" stroke="#fcd116" stroke-width="1.4"/><path d="M12 8.9L14.7 15.4" stroke="#fcd116" stroke-width="1.4"/><path d="M12 8.9L12.0 15.9" stroke="#fcd116" stroke-width="1.4"/><path d="M12 8.9L9.3 15.4" stroke="#fcd116" stroke-width="1.4"/><path d="M12 8.9L7.1 13.8" stroke="#fcd116" stroke-width="1.4"/><path d="M12 8.9L5.5 11.6" stroke="#fcd116" stroke-width="1.4"/><path d="M12 8.9L5.0 8.9" stroke="#fcd116" stroke-width="1.4"/><path d="M12 8.9L5.5 6.2" stroke="#fcd116" stroke-width="1.4"/><path d="M12 8.9L7.1 4.0" stroke="#fcd116" stroke-width="1.4"/><path d="M12 8.9L9.3 2.4" stroke="#fcd116" stroke-width="1.4"/><path d="M12 8.9L12.0 1.9" stroke="#fcd116" stroke-width="1.4"/><path d="M12 8.9L14.7 2.4" stroke="#fcd116" stroke-width="1.4"/><path d="M12 8.9L16.9 4.0" stroke="#fcd116" stroke-width="1.4"/><path d="M12 8.9L18.5 6.2" stroke="#fcd116" stroke-width="1.4"/><circle cx="12" cy="8.9" r="3.4" fill="#fcd116" stroke="#7b3f00" stroke-width=".5"/>',
+        USA: '<rect x="0" y="0.0" width="60" height="3.6" fill="#b22234"/><rect x="0" y="3.1" width="60" height="3.6" fill="#fff"/><rect x="0" y="6.2" width="60" height="3.6" fill="#b22234"/><rect x="0" y="9.2" width="60" height="3.6" fill="#fff"/><rect x="0" y="12.3" width="60" height="3.6" fill="#b22234"/><rect x="0" y="15.4" width="60" height="3.6" fill="#fff"/><rect x="0" y="18.5" width="60" height="3.6" fill="#b22234"/><rect x="0" y="21.5" width="60" height="3.6" fill="#fff"/><rect x="0" y="24.6" width="60" height="3.6" fill="#b22234"/><rect x="0" y="27.7" width="60" height="3.6" fill="#fff"/><rect x="0" y="30.8" width="60" height="3.6" fill="#b22234"/><rect x="0" y="33.8" width="60" height="3.6" fill="#fff"/><rect x="0" y="36.9" width="60" height="3.6" fill="#b22234"/><rect width="26" height="21.5" fill="#3c3b6e"/><circle cx="3.0" cy="3.4" r="1.05" fill="#fff"/><circle cx="7.4" cy="3.4" r="1.05" fill="#fff"/><circle cx="11.8" cy="3.4" r="1.05" fill="#fff"/><circle cx="16.200000000000003" cy="3.4" r="1.05" fill="#fff"/><circle cx="20.6" cy="3.4" r="1.05" fill="#fff"/><circle cx="25.0" cy="3.4" r="1.05" fill="#fff"/><circle cx="3.0" cy="7.6" r="1.05" fill="#fff"/><circle cx="7.4" cy="7.6" r="1.05" fill="#fff"/><circle cx="11.8" cy="7.6" r="1.05" fill="#fff"/><circle cx="16.200000000000003" cy="7.6" r="1.05" fill="#fff"/><circle cx="20.6" cy="7.6" r="1.05" fill="#fff"/><circle cx="25.0" cy="7.6" r="1.05" fill="#fff"/><circle cx="3.0" cy="11.8" r="1.05" fill="#fff"/><circle cx="7.4" cy="11.8" r="1.05" fill="#fff"/><circle cx="11.8" cy="11.8" r="1.05" fill="#fff"/><circle cx="16.200000000000003" cy="11.8" r="1.05" fill="#fff"/><circle cx="20.6" cy="11.8" r="1.05" fill="#fff"/><circle cx="25.0" cy="11.8" r="1.05" fill="#fff"/><circle cx="3.0" cy="16.0" r="1.05" fill="#fff"/><circle cx="7.4" cy="16.0" r="1.05" fill="#fff"/><circle cx="11.8" cy="16.0" r="1.05" fill="#fff"/><circle cx="16.200000000000003" cy="16.0" r="1.05" fill="#fff"/><circle cx="20.6" cy="16.0" r="1.05" fill="#fff"/><circle cx="25.0" cy="16.0" r="1.05" fill="#fff"/><circle cx="3.0" cy="20.2" r="1.05" fill="#fff"/><circle cx="7.4" cy="20.2" r="1.05" fill="#fff"/><circle cx="11.8" cy="20.2" r="1.05" fill="#fff"/><circle cx="16.200000000000003" cy="20.2" r="1.05" fill="#fff"/><circle cx="20.6" cy="20.2" r="1.05" fill="#fff"/><circle cx="25.0" cy="20.2" r="1.05" fill="#fff"/>',
+        AUS: '<rect width="60" height="40" fill="#00247d"/><rect x="0" y="0" width="30" height="20" fill="#00247d"/><path d="M0 0L30 20M30 0L0 20" stroke="#fff" stroke-width="3.6"/><path d="M0 0L30 20M30 0L0 20" stroke="#c8102e" stroke-width="1.4"/><rect x="12.0" y="0" width="6.0" height="20" fill="#fff"/><rect x="0" y="6.8" width="30" height="6.4" fill="#fff"/><rect x="13.2" y="0" width="3.6" height="20" fill="#c8102e"/><rect x="0" y="8.0" width="30" height="4.0" fill="#c8102e"/><polygon points="15.0,26.5 16.1,29.5 19.3,29.6 16.8,31.6 17.6,34.6 15.0,32.9 12.4,34.6 13.2,31.6 10.7,29.6 13.9,29.5" fill="#fff"/><circle cx="46" cy="8" r="1.7" fill="#fff"/><circle cx="52" cy="15" r="1.7" fill="#fff"/><circle cx="43" cy="18" r="1.7" fill="#fff"/><circle cx="49" cy="27" r="1.7" fill="#fff"/><circle cx="46" cy="34" r="1.7" fill="#fff"/>',
+        NZL: '<rect width="60" height="40" fill="#00247d"/><rect x="0" y="0" width="30" height="20" fill="#00247d"/><path d="M0 0L30 20M30 0L0 20" stroke="#fff" stroke-width="3.6"/><path d="M0 0L30 20M30 0L0 20" stroke="#c8102e" stroke-width="1.4"/><rect x="12.0" y="0" width="6.0" height="20" fill="#fff"/><rect x="0" y="6.8" width="30" height="6.4" fill="#fff"/><rect x="13.2" y="0" width="3.6" height="20" fill="#c8102e"/><rect x="0" y="8.0" width="30" height="4.0" fill="#c8102e"/><circle cx="45" cy="9" r="2.1" fill="#cc142b"/><circle cx="50" cy="16" r="2.1" fill="#cc142b"/><circle cx="44" cy="22" r="2.1" fill="#cc142b"/><circle cx="48" cy="30" r="2.1" fill="#cc142b"/>',
+        FJI: '<rect width="60" height="40" fill="#68bfe5"/><rect x="0" y="0" width="30" height="20" fill="#00247d"/><path d="M0 0L30 20M30 0L0 20" stroke="#fff" stroke-width="3.6"/><path d="M0 0L30 20M30 0L0 20" stroke="#c8102e" stroke-width="1.4"/><rect x="12.0" y="0" width="6.0" height="20" fill="#fff"/><rect x="0" y="6.8" width="30" height="6.4" fill="#fff"/><rect x="13.2" y="0" width="3.6" height="20" fill="#c8102e"/><rect x="0" y="8.0" width="30" height="4.0" fill="#c8102e"/><rect x="40" y="11" width="13" height="18" fill="#fff" stroke="#c8102e"/><path d="M40 17h13M46.5 11v18" stroke="#c8102e" stroke-width="2"/>',
+        FLK: '<rect width="60" height="40" fill="#00247d"/><rect x="0" y="0" width="30" height="20" fill="#00247d"/><path d="M0 0L30 20M30 0L0 20" stroke="#fff" stroke-width="3.6"/><path d="M0 0L30 20M30 0L0 20" stroke="#c8102e" stroke-width="1.4"/><rect x="12.0" y="0" width="6.0" height="20" fill="#fff"/><rect x="0" y="6.8" width="30" height="6.4" fill="#fff"/><rect x="13.2" y="0" width="3.6" height="20" fill="#c8102e"/><rect x="0" y="8.0" width="30" height="4.0" fill="#c8102e"/><circle cx="46" cy="20" r="8" fill="#fff"/><path d="M40 24q6-8 12 0q-6 3-12 0" fill="#68bfe5"/>',
+        GRC: '<rect x="0" y="0.0" width="60" height="4.9" fill="#0d5eaf"/><rect x="0" y="4.4" width="60" height="4.9" fill="#fff"/><rect x="0" y="8.9" width="60" height="4.9" fill="#0d5eaf"/><rect x="0" y="13.3" width="60" height="4.9" fill="#fff"/><rect x="0" y="17.8" width="60" height="4.9" fill="#0d5eaf"/><rect x="0" y="22.2" width="60" height="4.9" fill="#fff"/><rect x="0" y="26.7" width="60" height="4.9" fill="#0d5eaf"/><rect x="0" y="31.1" width="60" height="4.9" fill="#fff"/><rect x="0" y="35.6" width="60" height="4.9" fill="#0d5eaf"/><rect width="22.2" height="22.2" fill="#0d5eaf"/><rect x="8.9" width="4.4" height="22.2" fill="#fff"/><rect y="8.9" width="22.2" height="4.4" fill="#fff"/>',
+        CHL: '<rect width="60" height="20" fill="#fff"/><rect y="20" width="60" height="20" fill="#d52b1e"/><rect width="20" height="20" fill="#0039a6"/><polygon points="10.0,5.4 11.1,8.4 14.4,8.6 11.8,10.6 12.7,13.7 10.0,11.9 7.3,13.7 8.2,10.6 5.6,8.6 8.9,8.4" fill="#fff"/>',
+        CUB: '<rect x="0" y="0.0" width="60" height="8.5" fill="#002a8f"/><rect x="0" y="8.0" width="60" height="8.5" fill="#fff"/><rect x="0" y="16.0" width="60" height="8.5" fill="#002a8f"/><rect x="0" y="24.0" width="60" height="8.5" fill="#fff"/><rect x="0" y="32.0" width="60" height="8.5" fill="#002a8f"/><polygon points="0,0 24,20 0,40" fill="#cf142b"/><polygon points="8.0,16.4 8.9,18.8 11.4,18.9 9.4,20.5 10.1,22.9 8.0,21.5 5.9,22.9 6.6,20.5 4.6,18.9 7.1,18.8" fill="#fff"/>',
+        PRI: '<rect x="0" y="0.0" width="60" height="8.5" fill="#ed0000"/><rect x="0" y="8.0" width="60" height="8.5" fill="#fff"/><rect x="0" y="16.0" width="60" height="8.5" fill="#ed0000"/><rect x="0" y="24.0" width="60" height="8.5" fill="#fff"/><rect x="0" y="32.0" width="60" height="8.5" fill="#ed0000"/><polygon points="0,0 24,20 0,40" fill="#0050f0"/><polygon points="8.0,16.4 8.9,18.8 11.4,18.9 9.4,20.5 10.1,22.9 8.0,21.5 5.9,22.9 6.6,20.5 4.6,18.9 7.1,18.8" fill="#fff"/>',
+        PHL: '<rect width="60" height="20" fill="#0038a8"/><rect y="20" width="60" height="20" fill="#ce1126"/><polygon points="0,0 26,20 0,40" fill="#fff"/><circle cx="9" cy="20" r="3.2" fill="#fcd116"/><circle cx="3" cy="4" r="1.4" fill="#fcd116"/><circle cx="3" cy="36" r="1.4" fill="#fcd116"/><circle cx="22" cy="20" r="1.4" fill="#fcd116"/>',
+        MEX: '<rect x="0.0" y="0" width="20.5" height="40" fill="#006847"/><rect x="20.0" y="0" width="20.5" height="40" fill="#fff"/><rect x="40.0" y="0" width="20.5" height="40" fill="#ce1126"/><circle cx="30" cy="20" r="5" fill="#8a6d3b"/><path d="M25 23q5-7 10 0q-5 2-10 0" fill="#006847"/>',
+        ARG: '<rect x="0" y="0.0" width="60" height="13.8" fill="#74acdf"/><rect x="0" y="13.3" width="60" height="13.8" fill="#fff"/><rect x="0" y="26.7" width="60" height="13.8" fill="#74acdf"/><circle cx="30" cy="20" r="4.4" fill="#f6b40e" stroke="#853805" stroke-width=".6"/><path d="M30 20L37.0 20.0" stroke="#f6b40e" stroke-width="1.2"/><path d="M30 20L36.5 22.7" stroke="#f6b40e" stroke-width="1.2"/><path d="M30 20L34.9 24.9" stroke="#f6b40e" stroke-width="1.2"/><path d="M30 20L32.7 26.5" stroke="#f6b40e" stroke-width="1.2"/><path d="M30 20L30.0 27.0" stroke="#f6b40e" stroke-width="1.2"/><path d="M30 20L27.3 26.5" stroke="#f6b40e" stroke-width="1.2"/><path d="M30 20L25.1 24.9" stroke="#f6b40e" stroke-width="1.2"/><path d="M30 20L23.5 22.7" stroke="#f6b40e" stroke-width="1.2"/><path d="M30 20L23.0 20.0" stroke="#f6b40e" stroke-width="1.2"/><path d="M30 20L23.5 17.3" stroke="#f6b40e" stroke-width="1.2"/><path d="M30 20L25.1 15.1" stroke="#f6b40e" stroke-width="1.2"/><path d="M30 20L27.3 13.5" stroke="#f6b40e" stroke-width="1.2"/><path d="M30 20L30.0 13.0" stroke="#f6b40e" stroke-width="1.2"/><path d="M30 20L32.7 13.5" stroke="#f6b40e" stroke-width="1.2"/><path d="M30 20L34.9 15.1" stroke="#f6b40e" stroke-width="1.2"/><path d="M30 20L36.5 17.3" stroke="#f6b40e" stroke-width="1.2"/>',
+        ESP: '<rect x="0" y="0.0" width="60" height="10.5" fill="#aa151b"/><rect x="0" y="10.0" width="60" height="20.5" fill="#f1bf00"/><rect x="0" y="30.0" width="60" height="10.5" fill="#aa151b"/><rect x="13" y="14" width="7" height="11" fill="#aa151b" stroke="#f1bf00"/><rect x="15" y="16" width="3" height="5" fill="#f1bf00"/>',
+        PRT: '<rect width="24" height="40" fill="#046a38"/><rect x="24" width="36" height="40" fill="#da291c"/><circle cx="24" cy="20" r="8" fill="#ffe900"/><rect x="20" y="14" width="8" height="12" fill="#da291c" stroke="#fff"/>',
+        CAN: '<rect x="0.0" y="0" width="15.5" height="40" fill="#d80621"/><rect x="15.0" y="0" width="30.5" height="40" fill="#fff"/><rect x="45.0" y="0" width="15.5" height="40" fill="#d80621"/><path d="M30 9l2 5 4-2-1.5 4.5L39 15l-3.5 3.5 3 1-4.5 1.5.8 4.5h-9.6l.8-4.5L21.5 19.5l3-1L21 15l4.5 1.5L24 12l4 2Z" fill="#d80621"/><rect x="29" y="25" width="2" height="6" fill="#d80621"/>',
+        KOR: '<rect width="60" height="40" fill="#fff"/><path d="M30 10a10 10 0 0 1 0 20a5 5 0 0 1 0-10a5 5 0 0 0 0-10" fill="#cd2e3a"/><path d="M30 30a10 10 0 0 1 0-20a5 5 0 0 1 0 10a5 5 0 0 0 0 10" fill="#0047a0"/>',
+        TUR: '<rect width="60" height="40" fill="#e30a17"/><circle cx="24" cy="20" r="10" fill="#fff"/><circle cx="27.8" cy="20" r="8.2" fill="#e30a17"/><polygon points="39.0,15.0 40.2,18.3 43.8,18.5 41.0,20.6 41.9,24.0 39.0,22.1 36.1,24.0 37.0,20.6 34.2,18.5 37.8,18.3" fill="#fff"/>',
+        PAK: '<rect width="15" height="40" fill="#fff"/><rect x="15" width="45" height="40" fill="#01411c"/><circle cx="36" cy="20" r="9" fill="#fff"/><circle cx="39.4" cy="20" r="7.4" fill="#01411c"/><polygon points="45.0,9.6 45.8,11.8 48.2,11.9 46.4,13.4 47.0,15.8 45.0,14.4 43.0,15.8 43.6,13.4 41.8,11.9 44.2,11.8" fill="#fff"/>',
+        MYS: '<rect x="0" y="0.0" width="60" height="3.4" fill="#cc0001"/><rect x="0" y="2.9" width="60" height="3.4" fill="#fff"/><rect x="0" y="5.7" width="60" height="3.4" fill="#cc0001"/><rect x="0" y="8.6" width="60" height="3.4" fill="#fff"/><rect x="0" y="11.4" width="60" height="3.4" fill="#cc0001"/><rect x="0" y="14.3" width="60" height="3.4" fill="#fff"/><rect x="0" y="17.1" width="60" height="3.4" fill="#cc0001"/><rect x="0" y="20.0" width="60" height="3.4" fill="#fff"/><rect x="0" y="22.9" width="60" height="3.4" fill="#cc0001"/><rect x="0" y="25.7" width="60" height="3.4" fill="#fff"/><rect x="0" y="28.6" width="60" height="3.4" fill="#cc0001"/><rect x="0" y="31.4" width="60" height="3.4" fill="#fff"/><rect x="0" y="34.3" width="60" height="3.4" fill="#cc0001"/><rect x="0" y="37.1" width="60" height="3.4" fill="#fff"/><rect width="30" height="20" fill="#010066"/><circle cx="12" cy="10" r="6.5" fill="#fc0"/><circle cx="14.5" cy="10" r="5.3" fill="#010066"/><polygon points="22.0,6.0 23.0,8.6 25.8,8.8 23.6,10.5 24.4,13.2 22.0,11.7 19.6,13.2 20.4,10.5 18.2,8.8 21.0,8.6" fill="#fc0"/>',
+        LBR: '<rect x="0" y="0.0" width="60" height="4.1" fill="#bf0a30"/><rect x="0" y="3.6" width="60" height="4.1" fill="#fff"/><rect x="0" y="7.3" width="60" height="4.1" fill="#bf0a30"/><rect x="0" y="10.9" width="60" height="4.1" fill="#fff"/><rect x="0" y="14.5" width="60" height="4.1" fill="#bf0a30"/><rect x="0" y="18.2" width="60" height="4.1" fill="#fff"/><rect x="0" y="21.8" width="60" height="4.1" fill="#bf0a30"/><rect x="0" y="25.5" width="60" height="4.1" fill="#fff"/><rect x="0" y="29.1" width="60" height="4.1" fill="#bf0a30"/><rect x="0" y="32.7" width="60" height="4.1" fill="#fff"/><rect x="0" y="36.4" width="60" height="4.1" fill="#bf0a30"/><rect width="24" height="21.8" fill="#002868"/><polygon points="12.0,6.3 13.1,9.3 16.4,9.5 13.8,11.5 14.7,14.6 12.0,12.8 9.3,14.6 10.2,11.5 7.6,9.5 10.9,9.3" fill="#fff"/>',
+        TWN: '<rect width="60" height="40" fill="#fe0000"/><rect width="30" height="20" fill="#000095"/><circle cx="15" cy="10" r="5.5" fill="#fff"/><circle cx="15" cy="10" r="3.4" fill="#000095"/>',
+        CHN: '<rect width="60" height="40" fill="#de2910"/><polygon points="12.0,4.5 13.4,8.1 17.2,8.3 14.2,10.7 15.2,14.4 12.0,12.3 8.8,14.4 9.8,10.7 6.8,8.3 10.6,8.1" fill="#ffde00"/><circle cx="22" cy="4" r="1.8" fill="#ffde00"/><circle cx="25" cy="9" r="1.8" fill="#ffde00"/><circle cx="25" cy="15" r="1.8" fill="#ffde00"/><circle cx="22" cy="19" r="1.8" fill="#ffde00"/>',
+        VNM: '<rect width="60" height="40" fill="#da251d"/><polygon points="30.0,11.0 32.2,16.9 38.6,17.2 33.6,21.2 35.3,27.3 30.0,23.8 24.7,27.3 26.4,21.2 21.4,17.2 27.8,16.9" fill="#ff0"/>',
+        MAR: '<rect width="60" height="40" fill="#c1272d"/><path d="M30 11l2.7 8.3h8.7l-7 5.1 2.7 8.3-7.1-5.1-7.1 5.1 2.7-8.3-7-5.1h8.7Z" fill="none" stroke="#006233" stroke-width="1.8"/>',
+        ISR: '<rect x="0" y="0.0" width="60" height="8.5" fill="#0038b8"/><rect x="0" y="8.0" width="60" height="24.5" fill="#fff"/><rect x="0" y="32.0" width="60" height="8.5" fill="#0038b8"/><path d="M30 12l7 12H23Z M30 28l-7-12h14Z" fill="none" stroke="#0038b8" stroke-width="1.8"/>',
+        CHE: '<rect width="60" height="40" fill="#da291c"/><rect x="25" y="8" width="10" height="24" fill="#fff"/><rect x="18" y="15" width="24" height="10" fill="#fff"/>',
+        GEO: '<rect width="60" height="40" fill="#fff"/><rect x="26" width="8" height="40" fill="#ff0000"/><rect y="16" width="60" height="8" fill="#ff0000"/><path d="M10 8h6M13 5v6" stroke="#ff0000" stroke-width="2"/><path d="M44 8h6M47 5v6" stroke="#ff0000" stroke-width="2"/><path d="M10 32h6M13 29v6" stroke="#ff0000" stroke-width="2"/><path d="M44 32h6M47 29v6" stroke="#ff0000" stroke-width="2"/>',
+        MKD: '<rect width="60" height="40" fill="#d20000"/><path d="M30 20L64 20" stroke="#ffe600" stroke-width="3.4"/><path d="M30 20L54 37" stroke="#ffe600" stroke-width="3.4"/><path d="M30 20L30 44" stroke="#ffe600" stroke-width="3.4"/><path d="M30 20L6 37" stroke="#ffe600" stroke-width="3.4"/><path d="M30 20L-4 20" stroke="#ffe600" stroke-width="3.4"/><path d="M30 20L6 3" stroke="#ffe600" stroke-width="3.4"/><path d="M30 20L30 -4" stroke="#ffe600" stroke-width="3.4"/><path d="M30 20L54 3" stroke="#ffe600" stroke-width="3.4"/><circle cx="30" cy="20" r="6" fill="#ffe600"/>',
+        KAZ: '<rect width="60" height="40" fill="#00afca"/><rect width="9" height="40" fill="#fec50c"/><circle cx="34" cy="15" r="5" fill="#fec50c"/><path d="M22 29q12-8 24 0q-12 4-24 0" fill="#fec50c"/>',
+        LKA: '<rect width="60" height="40" fill="#8d153a"/><rect width="9" height="40" fill="#00534e"/><rect x="9" width="9" height="40" fill="#eb7400"/><rect x="21" y="4" width="35" height="32" fill="none" stroke="#ffbe29" stroke-width="2.4"/><circle cx="38" cy="20" r="7" fill="#ffbe29"/>',
+        ZAF: '<rect width="60" height="20" fill="#e03c31"/><rect y="20" width="60" height="20" fill="#001489"/><path d="M0 0L24 20L0 40L0 29L13 20L0 11Z" fill="#007749"/><path d="M13 20H60" stroke="#007749" stroke-width="8"/><path d="M0 3L19 20L0 37" fill="none" stroke="#fff" stroke-width="3"/><polygon points="0,7 14,20 0,33" fill="#000"/><polygon points="0,10 10,20 0,30" fill="#ffb612"/>',
+        JAM: '<rect width="60" height="40" fill="#009b3a"/><polygon points="0,40 60,40 30,20" fill="#009b3a"/><polygon points="0,0 30,20 0,40" fill="#000"/><polygon points="60,0 60,40 30,20" fill="#000"/><path d="M0 0L60 40M60 0L0 40" stroke="#fed100" stroke-width="5"/>',
+        BDI: '<rect width="60" height="40" fill="#ce1126"/><polygon points="0,0 30,20 0,40" fill="#1eb53a"/><polygon points="60,0 60,40 30,20" fill="#1eb53a"/><path d="M0 0L60 40M60 0L0 40" stroke="#fff" stroke-width="5"/><circle cx="30" cy="20" r="7" fill="#fff"/><circle cx="30" cy="16" r="1.5" fill="#ce1126"/><circle cx="26.5" cy="22" r="1.5" fill="#ce1126"/><circle cx="33.5" cy="22" r="1.5" fill="#ce1126"/>',
+        HRV: '<rect x="0" y="0.0" width="60" height="13.8" fill="#ff0000"/><rect x="0" y="13.3" width="60" height="13.8" fill="#fff"/><rect x="0" y="26.7" width="60" height="13.8" fill="#171796"/><rect x="25" y="13" width="10" height="14" fill="#ff0000" stroke="#171796"/><rect x="25.0" y="13.0" width="2.5" height="3.5" fill="#fff"/><rect x="30.0" y="13.0" width="2.5" height="3.5" fill="#fff"/><rect x="25.0" y="16.5" width="2.5" height="3.5" fill="#fff"/><rect x="30.0" y="16.5" width="2.5" height="3.5" fill="#fff"/><rect x="25.0" y="20.0" width="2.5" height="3.5" fill="#fff"/><rect x="30.0" y="20.0" width="2.5" height="3.5" fill="#fff"/><rect x="25.0" y="23.5" width="2.5" height="3.5" fill="#fff"/><rect x="30.0" y="23.5" width="2.5" height="3.5" fill="#fff"/>',
+        SVK: '<rect x="0" y="0.0" width="60" height="13.8" fill="#fff"/><rect x="0" y="13.3" width="60" height="13.8" fill="#0b4ea2"/><rect x="0" y="26.7" width="60" height="13.8" fill="#ee1c25"/><rect x="10" y="13" width="9" height="14" fill="#ee1c25" stroke="#fff"/><path d="M14.5 15v9M11.5 18h6M12.5 21h4" stroke="#fff" stroke-width="1.8"/>',
+        SVN: '<rect x="0" y="0.0" width="60" height="13.8" fill="#fff"/><rect x="0" y="13.3" width="60" height="13.8" fill="#005da4"/><rect x="0" y="26.7" width="60" height="13.8" fill="#ed1c24"/><rect x="10" y="8" width="9" height="13" fill="#005da4" stroke="#fff"/><polygon points="10,21 14.5,12 19,21" fill="#fff"/>',
+        SRB: '<rect x="0" y="0.0" width="60" height="13.8" fill="#c6363c"/><rect x="0" y="13.3" width="60" height="13.8" fill="#0c4076"/><rect x="0" y="26.7" width="60" height="13.8" fill="#fff"/><rect x="17" y="13" width="9" height="14" fill="#c6363c" stroke="#f5c518"/><circle cx="21.5" cy="20" r="3" fill="#fff"/>',
+        MNE: '<rect width="60" height="40" fill="#c40308"/><rect x="3" y="3" width="54" height="34" fill="none" stroke="#d3ae3b" stroke-width="2.4"/><circle cx="30" cy="20" r="8" fill="none" stroke="#d3ae3b" stroke-width="2.4"/><circle cx="30" cy="20" r="3.4" fill="#d3ae3b"/>',
+        ALB: '<rect width="60" height="40" fill="#e41e20"/><path d="M30 8l4 7 8-4-3 8 7 3-8 3 3 7-8-4-3 6-3-6-8 4 3-7-8-3 7-3-3-8 8 4Z" fill="#000"/>',
+        WLS: '<rect width="60" height="20" fill="#fff"/><rect y="20" width="60" height="20" fill="#00ad36"/><path d="M18 24q8-13 20-8l6-4-2 8q4 7-4 10l5 4-9 1-3 5-3-6q-10 1-13-6l-6 2 4-6Z" fill="#d21034"/>',
+        ENG: '<rect width="60" height="40" fill="#fff"/><rect x="25" width="10" height="40" fill="#ce1124"/><rect y="15" width="60" height="10" fill="#ce1124"/>',
+        SCT: '<rect width="60" height="40" fill="#0065bf"/><path d="M0 0L60 40M60 0L0 40" stroke="#fff" stroke-width="8"/>',
+        NIR: '<rect width="60" height="40" fill="#fff"/><rect x="25" width="10" height="40" fill="#ce1124"/><rect y="15" width="60" height="10" fill="#ce1124"/><circle cx="30" cy="20" r="7" fill="#fff"/><polygon points="30.0,15.0 31.2,18.3 34.8,18.5 32.0,20.6 32.9,24.0 30.0,22.1 27.1,24.0 28.0,20.6 25.2,18.5 28.8,18.3" fill="#ce1124"/>',
+        IND: '<rect x="0" y="0.0" width="60" height="13.8" fill="#ff9933"/><rect x="0" y="13.3" width="60" height="13.8" fill="#fff"/><rect x="0" y="26.7" width="60" height="13.8" fill="#138808"/><circle cx="30" cy="20" r="5" fill="none" stroke="#000080" stroke-width="1.6"/><path d="M30 20L35.0 20.0" stroke="#000080" stroke-width=".7"/><path d="M30 20L34.3 22.5" stroke="#000080" stroke-width=".7"/><path d="M30 20L32.5 24.3" stroke="#000080" stroke-width=".7"/><path d="M30 20L30.0 25.0" stroke="#000080" stroke-width=".7"/><path d="M30 20L27.5 24.3" stroke="#000080" stroke-width=".7"/><path d="M30 20L25.7 22.5" stroke="#000080" stroke-width=".7"/><path d="M30 20L25.0 20.0" stroke="#000080" stroke-width=".7"/><path d="M30 20L25.7 17.5" stroke="#000080" stroke-width=".7"/><path d="M30 20L27.5 15.7" stroke="#000080" stroke-width=".7"/><path d="M30 20L30.0 15.0" stroke="#000080" stroke-width=".7"/><path d="M30 20L32.5 15.7" stroke="#000080" stroke-width=".7"/><path d="M30 20L34.3 17.5" stroke="#000080" stroke-width=".7"/>',
+        NPL: '<path d="M8 3h34L25 17h22L8 38Z" fill="#dc143c" stroke="#003893" stroke-width="2.4"/><circle cx="19" cy="12" r="3.4" fill="#fff"/><polygon points="18,24 20,29 25,29 21,32 22.5,37 18,34 13.5,37 15,32 11,29 16,29" fill="#fff"/>',
+        BTN: '<rect width="60" height="40" fill="#ff4e12"/><polygon points="0,40 60,0 60,40" fill="#ffd520"/><path d="M20 24q10-12 22-6l4-4-1 8q3 6-5 8l4 4-9-1-4 5-3-6q-8 0-11-5l-5 1 4-4Z" fill="#fff"/>',
+        KHM: '<rect x="0" y="0.0" width="60" height="10.5" fill="#032ea1"/><rect x="0" y="10.0" width="60" height="20.5" fill="#e00025"/><rect x="0" y="30.0" width="60" height="10.5" fill="#032ea1"/><rect x="22" y="17" width="16" height="8" fill="#fff"/><polygon points="25,17 27,12 29,17 31,11 33,17 35,12 37,17" fill="#fff"/>',
+        LAO: '<rect x="0" y="0.0" width="60" height="10.5" fill="#ce1126"/><rect x="0" y="10.0" width="60" height="20.5" fill="#002868"/><rect x="0" y="30.0" width="60" height="10.5" fill="#ce1126"/><circle cx="30" cy="20" r="6.5" fill="#fff"/>',
+        MMR: '<rect x="0" y="0.0" width="60" height="13.8" fill="#fecb00"/><rect x="0" y="13.3" width="60" height="13.8" fill="#34b233"/><rect x="0" y="26.7" width="60" height="13.8" fill="#ea2839"/><polygon points="30.0,12.0 32.0,17.3 37.6,17.5 33.2,21.0 34.7,26.5 30.0,23.4 25.3,26.5 26.8,21.0 22.4,17.5 28.0,17.3" fill="#fff"/>',
+        TLS: '<rect width="60" height="40" fill="#da291c"/><polygon points="0,0 34,20 0,40" fill="#ffc72c"/><polygon points="0,0 24,20 0,40" fill="#000"/><polygon points="8.0,16.6 8.8,18.8 11.2,18.9 9.4,20.4 10.0,22.8 8.0,21.4 6.0,22.8 6.6,20.4 4.8,18.9 7.2,18.8" fill="#fff"/>',
+        PNG: '<polygon points="0,0 60,0 0,40" fill="#000"/><polygon points="60,0 60,40 0,40" fill="#ce1126"/><circle cx="14" cy="10" r="1.8" fill="#fff"/><circle cx="20" cy="17" r="1.8" fill="#fff"/><circle cx="14" cy="24" r="1.8" fill="#fff"/><circle cx="24" cy="27" r="1.8" fill="#fff"/><path d="M38 25q8-12 16-8q-3 8-10 10l5 5-9-2-4 5-1-7q-6 0-8-4Z" fill="#fcd116"/>',
+        GUY: '<rect width="60" height="40" fill="#009e49"/><polygon points="0,0 42,20 0,40" fill="#fff"/><polygon points="0,3 36,20 0,37" fill="#fcd116"/><polygon points="0,8 24,20 0,32" fill="#000"/><polygon points="0,11 19,20 0,29" fill="#ce1126"/>',
+        SUR: '<rect x="0" y="0.0" width="60" height="10.5" fill="#377e3f"/><rect x="0" y="10.0" width="60" height="5.5" fill="#fff"/><rect x="0" y="15.0" width="60" height="10.5" fill="#b40a2d"/><rect x="0" y="25.0" width="60" height="5.5" fill="#fff"/><rect x="0" y="30.0" width="60" height="10.5" fill="#377e3f"/><polygon points="30.0,14.0 31.5,18.0 35.7,18.1 32.4,20.8 33.5,24.9 30.0,22.5 26.5,24.9 27.6,20.8 24.3,18.1 28.5,18.0" fill="#ecc81d"/>',
+        HTI: '<rect width="30" height="40" fill="#00209f"/><rect x="30" width="30" height="40" fill="#d21034"/><rect x="22" y="13" width="16" height="14" fill="#fff"/>',
+        DOM: '<rect width="60" height="40" fill="#fff"/><rect width="26" height="16" fill="#002d62"/><rect x="34" width="26" height="16" fill="#ce1126"/><rect y="24" width="26" height="16" fill="#ce1126"/><rect x="34" y="24" width="26" height="16" fill="#002d62"/><rect x="25" y="15" width="10" height="10" fill="#fff" stroke="#888"/>',
+        CRI: '<rect x="0" y="0.0" width="60" height="7.2" fill="#002b7f"/><rect x="0" y="6.7" width="60" height="7.2" fill="#fff"/><rect x="0" y="13.3" width="60" height="13.8" fill="#ce1126"/><rect x="0" y="26.7" width="60" height="7.2" fill="#fff"/><rect x="0" y="33.3" width="60" height="7.2" fill="#002b7f"/><circle cx="22" cy="20" r="4.6" fill="#fff" stroke="#888"/>',
+        ECU: '<rect x="0" y="0.0" width="60" height="20.5" fill="#ffdd00"/><rect x="0" y="20.0" width="60" height="10.5" fill="#034ea2"/><rect x="0" y="30.0" width="60" height="10.5" fill="#ed1c24"/><circle cx="30" cy="20" r="6" fill="#8a6d3b"/><path d="M24 17q6-6 12 0q-6 3-12 0" fill="#034ea2"/>',
+        VEN: '<rect x="0" y="0.0" width="60" height="13.8" fill="#fcd116"/><rect x="0" y="13.3" width="60" height="13.8" fill="#00247d"/><rect x="0" y="26.7" width="60" height="13.8" fill="#cf142b"/><circle cx="20" cy="20" r="1.5" fill="#fff"/><circle cx="25" cy="17.5" r="1.5" fill="#fff"/><circle cx="30" cy="16.8" r="1.5" fill="#fff"/><circle cx="35" cy="17.5" r="1.5" fill="#fff"/><circle cx="40" cy="20" r="1.5" fill="#fff"/>',
+        BOL: '<rect x="0" y="0.0" width="60" height="13.8" fill="#d52b1e"/><rect x="0" y="13.3" width="60" height="13.8" fill="#f9e300"/><rect x="0" y="26.7" width="60" height="13.8" fill="#007934"/><circle cx="30" cy="20" r="5" fill="#8a6d3b"/>',
+        PRY: '<rect x="0" y="0.0" width="60" height="13.8" fill="#d52b1e"/><rect x="0" y="13.3" width="60" height="13.8" fill="#fff"/><rect x="0" y="26.7" width="60" height="13.8" fill="#0038a8"/><circle cx="30" cy="20" r="5.4" fill="none" stroke="#009b3a" stroke-width="1.6"/><polygon points="30.0,17.0 30.7,19.0 32.9,19.1 31.2,20.4 31.8,22.4 30.0,21.3 28.2,22.4 28.8,20.4 27.1,19.1 29.3,19.0" fill="#fcd116"/>',
+        PER: '<rect x="0.0" y="0" width="20.5" height="40" fill="#d91023"/><rect x="20.0" y="0" width="20.5" height="40" fill="#fff"/><rect x="40.0" y="0" width="20.5" height="40" fill="#d91023"/><rect x="26" y="14" width="8" height="12" fill="#8a6d3b"/>',
+        COL: '<rect x="0" y="0.0" width="60" height="20.5" fill="#fcd116"/><rect x="0" y="20.0" width="60" height="10.5" fill="#003893"/><rect x="0" y="30.0" width="60" height="10.5" fill="#ce1126"/>',
+        CYP: '<rect width="60" height="40" fill="#fff"/><path d="M18 12l14-4 9 6-4 5 5 6-10 2-5 7-4-7-9-2 6-6Z" fill="#d57800"/><path d="M18 30q12 5 24 0" stroke="#4e7a3a" stroke-width="2" fill="none"/>',
+        KOS: '<rect width="60" height="40" fill="#244aa5"/><path d="M22 10l13-3 8 8-5 9-11 6-8-7Z" fill="#d0a650"/><circle cx="18" cy="7" r="1.5" fill="#fff"/><circle cx="25" cy="5.5" r="1.5" fill="#fff"/><circle cx="32" cy="5.5" r="1.5" fill="#fff"/><circle cx="39" cy="7" r="1.5" fill="#fff"/><circle cx="45" cy="10" r="1.5" fill="#fff"/>',
+        MNG: '<rect x="0.0" y="0" width="20.5" height="40" fill="#c4272f"/><rect x="20.0" y="0" width="20.5" height="40" fill="#0066b3"/><rect x="40.0" y="0" width="20.5" height="40" fill="#c4272f"/><circle cx="10" cy="13" r="3.4" fill="#f9cf02"/><rect x="7" y="19" width="6" height="9" fill="#f9cf02"/>',
+        TKM: '<rect width="60" height="40" fill="#00843d"/><rect x="8" width="10" height="40" fill="#7b2d26"/><circle cx="36" cy="14" r="6" fill="#fff"/><circle cx="38.3" cy="14" r="4.9" fill="#00843d"/><circle cx="47" cy="8" r="1.5" fill="#fff"/><circle cx="51" cy="13" r="1.5" fill="#fff"/><circle cx="47" cy="19" r="1.5" fill="#fff"/>',
+        UZB: '<rect x="0" y="0.0" width="60" height="13.8" fill="#0099b5"/><rect x="0" y="13.3" width="60" height="13.8" fill="#fff"/><rect x="0" y="26.7" width="60" height="13.8" fill="#1eb53a"/><rect y="12.4" width="60" height="1.6" fill="#ce1126"/><rect y="26" width="60" height="1.6" fill="#ce1126"/><circle cx="11" cy="6.5" r="4" fill="#fff"/><circle cx="12.5" cy="6.5" r="3.3" fill="#0099b5"/>',
+        KGZ: '<rect width="60" height="40" fill="#e8112d"/><circle cx="30" cy="20" r="8" fill="#ffef00"/><path d="M30 20L43.0 20.0" stroke="#ffef00" stroke-width="2"/><path d="M30 20L42.4 24.0" stroke="#ffef00" stroke-width="2"/><path d="M30 20L40.5 27.6" stroke="#ffef00" stroke-width="2"/><path d="M30 20L37.6 30.5" stroke="#ffef00" stroke-width="2"/><path d="M30 20L34.0 32.4" stroke="#ffef00" stroke-width="2"/><path d="M30 20L30.0 33.0" stroke="#ffef00" stroke-width="2"/><path d="M30 20L26.0 32.4" stroke="#ffef00" stroke-width="2"/><path d="M30 20L22.4 30.5" stroke="#ffef00" stroke-width="2"/><path d="M30 20L19.5 27.6" stroke="#ffef00" stroke-width="2"/><path d="M30 20L17.6 24.0" stroke="#ffef00" stroke-width="2"/><path d="M30 20L17.0 20.0" stroke="#ffef00" stroke-width="2"/><path d="M30 20L17.6 16.0" stroke="#ffef00" stroke-width="2"/><path d="M30 20L19.5 12.4" stroke="#ffef00" stroke-width="2"/><path d="M30 20L22.4 9.5" stroke="#ffef00" stroke-width="2"/><path d="M30 20L26.0 7.6" stroke="#ffef00" stroke-width="2"/><path d="M30 20L30.0 7.0" stroke="#ffef00" stroke-width="2"/><path d="M30 20L34.0 7.6" stroke="#ffef00" stroke-width="2"/><path d="M30 20L37.6 9.5" stroke="#ffef00" stroke-width="2"/><path d="M30 20L40.5 12.4" stroke="#ffef00" stroke-width="2"/><path d="M30 20L42.4 16.0" stroke="#ffef00" stroke-width="2"/><path d="M24 16q6 5 12 0M24 24q6-5 12 0" stroke="#e8112d" stroke-width="1.6" fill="none"/>'
+    };
+
+    const flagSvgCache = {};
+    function flagSvgUrl(key) {
+        if (flagSvgCache[key]) return flagSvgCache[key];
+        if (FLAG_CUSTOM[key]) {
+            const customSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 40">${FLAG_CUSTOM[key]}</svg>`;
+            return flagSvgCache[key] = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(customSvg);
+        }
+        const spec = FLAG_SPECS[key] || 'h:b w r';
+        const [base, overlay] = spec.split('|');
+        const [type, colorsRaw] = base.split(':');
+        const tokens = (colorsRaw || '').trim().split(/\s+/).filter(Boolean);
+        const col = ch => FLAG_COLORS[ch] || '#888';
+        const W = 60, H = 40;
+        let body = '';
+        const stripes = (vertical) => {
+            const parts = [];
+            tokens.join('').replace(/([a-zA-Z])(\d*)/g, (m, ch, w) => { parts.push([ch, parseInt(w) || 1]); return ''; });
+            const total = parts.reduce((a, p) => a + p[1], 0);
+            let pos = 0;
+            parts.forEach(([ch, w]) => {
+                const size = (vertical ? W : H) * w / total;
+                body += vertical
+                    ? `<rect x="${pos}" y="0" width="${size + 0.5}" height="${H}" fill="${col(ch)}"/>`
+                    : `<rect x="0" y="${pos}" width="${W}" height="${size + 0.5}" fill="${col(ch)}"/>`;
+                pos += size;
+            });
+        };
+        if (type === 'h' || type === 'hw') stripes(false);
+        else if (type === 'v' || type === 'vw') stripes(true);
+        else if (type === 'n') { // cruz nórdica
+            const bg = col(tokens[0][0]), cross = col(tokens[1][0]);
+            body = `<rect width="${W}" height="${H}" fill="${bg}"/>`;
+            if (tokens[1][1]) body += `<rect x="15" width="12" height="${H}" fill="${col(tokens[1][1])}"/><rect y="14" width="${W}" height="12" fill="${col(tokens[1][1])}"/>`;
+            body += `<rect x="18" width="6" height="${H}" fill="${cross}"/><rect y="17" width="${W}" height="6" fill="${cross}"/>`;
+        } else if (type === 'x') { // cruz centrada
+            body = `<rect width="${W}" height="${H}" fill="${col(tokens[0][0])}"/><rect x="26" width="8" height="${H}" fill="${col(tokens[1][0])}"/><rect y="16" width="${W}" height="8" fill="${col(tokens[1][0])}"/>`;
+        } else if (type === 's') { // aspa
+            body = `<rect width="${W}" height="${H}" fill="${col(tokens[1][0])}"/><path d="M0 0L60 40M60 0L0 40" stroke="${col(tokens[0][0])}" stroke-width="7"/>`;
+            if (tokens[1][1]) body += `<path d="M30 0L0 20L30 40Z" fill="${col(tokens[1][0])}"/><path d="M30 0L60 20L30 40Z" fill="${col(tokens[1][1])}"/>`;
+        } else if (type === 'd') { // diagonal
+            body = `<rect width="${W}" height="${H}" fill="${col(tokens[0][0])}"/><path d="M0 40L60 0L60 40Z" fill="${col(tokens[0][1] || tokens[0][0])}"/>`;
+        } else if (type === 't') { // triángulo al asta + franjas
+            const tri = tokens[0][0];
+            const rest = tokens.slice(1);
+            const saved = tokens.splice(0, tokens.length, ...rest);
+            stripes(false);
+            tokens.splice(0, tokens.length, ...saved);
+            body += `<path d="M0 0L26 20L0 40Z" fill="${col(tri)}"/>`;
+        } else if (type === 'c') { // cantón + franjas
+            const canton = tokens[0][0];
+            const rest = tokens.slice(1);
+            const saved = tokens.splice(0, tokens.length, ...rest);
+            stripes(false);
+            tokens.splice(0, tokens.length, ...saved);
+            body += `<rect width="28" height="21" fill="${col(canton)}"/>`;
+        } else if (type === 'l') { // franja vertical izquierda + franjas derechas
+            const left = tokens[0][0];
+            const rest = tokens.slice(1);
+            const saved = tokens.splice(0, tokens.length, ...rest);
+            body = `<rect width="${W}" height="${H}" fill="${col(left)}"/>`;
+            const parts = rest.join('').split('');
+            parts.forEach((ch, i) => {
+                body += `<rect x="20" y="${H * i / parts.length}" width="40" height="${H / parts.length + 0.5}" fill="${col(ch)}"/>`;
+            });
+            tokens.splice(0, tokens.length, ...saved);
+        } else if (type === 'q') { // cuartos
+            const cs = tokens.join('').split('');
+            body = `<rect width="30" height="20" fill="${col(cs[0])}"/><rect x="30" width="30" height="20" fill="${col(cs[1])}"/><rect y="20" width="30" height="20" fill="${col(cs[2])}"/><rect x="30" y="20" width="30" height="20" fill="${col(cs[3])}"/>`;
+        } else if (type === 'o') { // fondo + disco
+            const cs = tokens.join('').split('');
+            body = `<rect width="${W}" height="${H}" fill="${col(cs[0])}"/><circle cx="30" cy="20" r="10" fill="${col(cs[1] || 'w')}"/>`;
+        } else {
+            body = `<rect width="${W}" height="${H}" fill="#888"/>`;
+        }
+        if (overlay) {
+            if (overlay[0] === '*') body += `<path d="M30 12l2.4 5.2 5.6.7-4.1 3.9 1.1 5.6-5-2.8-5 2.8 1.1-5.6-4.1-3.9 5.6-.7Z" fill="${col(overlay[1])}"/>`;
+            else if (overlay[0] === 'o') body += `<circle cx="30" cy="20" r="7" fill="${col(overlay[1])}"/>`;
+            else if (overlay[0] === '/') body += `<path d="M0 40L60 0" stroke="${col(overlay[1])}" stroke-width="7"/>`;
+        }
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 40">${body}</svg>`;
+        return flagSvgCache[key] = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    }
+
+    function dcFlag(nat) {
+        const key = ESMS_TO_GLOBE[(nat || '').toLowerCase()];
+        return key ? flagSvgUrl(key) : (flagUrls[(nat || '').toLowerCase()] || '');
+    }
+
     function detectSystemTheme() {
         const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
         if (prefersDark) {
@@ -501,6 +823,7 @@ padding:2px 8px;border-radius:999px;font-size:11px}
     document.addEventListener('DOMContentLoaded', async function() {
         detectSystemTheme(); // Detectar tema al cargar
         
+        await loadBadges();
         await loadFlags();
         await loadCountryNames();
         await loadFaces();
@@ -514,6 +837,31 @@ padding:2px 8px;border-radius:999px;font-size:11px}
         document.getElementById('fileInput').addEventListener('change', handleFileUpload);
         document.getElementById('clearButton').addEventListener('click', deleteEntry);
         document.getElementById('analyzeButton').addEventListener('click', analyzeData);
+
+        document.getElementById('soundButton').textContent = dcSoundOn ? 'Sonido: sí' : 'Sonido: no';
+        document.getElementById('soundButton').addEventListener('click', function() {
+            dcSoundOn = !dcSoundOn;
+            localStorage.setItem('tsm-sonido', dcSoundOn ? '1' : '0');
+            this.textContent = dcSoundOn ? 'Sonido: sí' : 'Sonido: no';
+            if (dcSoundOn) dcSound('open');
+        });
+        document.getElementById('shareButton').addEventListener('click', async function() {
+            const q = new URLSearchParams();
+            const season = document.getElementById('seasonSelect').value;
+            if (season !== 'actual') q.set('temporada', season);
+            const team = document.getElementById('teamFilter').value;
+            if (team) q.set('equipo', team);
+            const country = document.getElementById('countryFilter').value;
+            if (country) q.set('pais', country);
+            const pos = document.getElementById('positionFilter').value;
+            if (pos) q.set('posicion', pos);
+            if (document.getElementById('youngPlayers').checked) q.set('jovenes', '1');
+            const url = location.origin + location.pathname + (q.toString() ? '?' + q.toString() : '');
+            try { await navigator.clipboard.writeText(url); this.innerHTML = '<em class="fas fa-check"> </em> Enlace copiado'; }
+            catch (e) { this.textContent = url; }
+            dcSound('open');
+            setTimeout(() => { this.innerHTML = '<em class="fas fa-link"> </em> Copiar enlace'; }, 1800);
+        });
         document.getElementById('bestPlayersButton').addEventListener('click', toggleBestPlayers);
         document.getElementById('compareButton').addEventListener('click', openComparePopup);
         document.getElementById('downloadButton').addEventListener('click', downloadStats);
@@ -650,6 +998,7 @@ padding:2px 8px;border-radius:999px;font-size:11px}
     async function loadSeason37() {
         if (dataCache['37']) {
             allPlayersData = dataCache['37'];
+            if (dateCache['37']) lastUpdateDate = dateCache['37'];
             updateUIAfterLoad();
             updateLastUpdateDisplay();
             return;
@@ -723,6 +1072,7 @@ padding:2px 8px;border-radius:999px;font-size:11px}
             const allPlayers = processTemplateBlocks(squads, squadTeams);
             allPlayersData = allPlayers;
             dataCache['37'] = allPlayers;
+            dateCache['37'] = lastUpdateDate;
             
             updateUIAfterLoad();
             
@@ -737,6 +1087,7 @@ padding:2px 8px;border-radius:999px;font-size:11px}
     async function loadActualSeason() {
         if (dataCache['actual']) {
             allPlayersData = dataCache['actual'];
+            if (dateCache['actual']) lastUpdateDate = dateCache['actual'];
             updateUIAfterLoad();
             updateLastUpdateDisplay();
             return;
@@ -810,6 +1161,7 @@ padding:2px 8px;border-radius:999px;font-size:11px}
             const allPlayers = processTemplateBlocks(squads, squadTeams);
             allPlayersData = allPlayers;
             dataCache['actual'] = allPlayers;
+            dateCache['actual'] = lastUpdateDate;
             
             updateUIAfterLoad();
             
@@ -825,6 +1177,7 @@ padding:2px 8px;border-radius:999px;font-size:11px}
     async function loadSeason36() {
         if (dataCache['36']) {
             allPlayersData = dataCache['36'];
+            if (dateCache['36']) lastUpdateDate = dateCache['36'];
             updateUIAfterLoad();
             updateLastUpdateDisplay();
             return;
@@ -899,6 +1252,7 @@ padding:2px 8px;border-radius:999px;font-size:11px}
             const allPlayers = processTemplateBlocks(squads, squadTeams);
             allPlayersData = allPlayers;
             dataCache['36'] = allPlayers;
+            dateCache['36'] = lastUpdateDate;
             
             updateUIAfterLoad();
             
@@ -919,7 +1273,17 @@ padding:2px 8px;border-radius:999px;font-size:11px}
         }
     }
 
+    function applyUrlParams() {
+        const q = new URLSearchParams(location.search);
+        if (!q.toString()) return;
+        const set = (id, v) => { const el = document.getElementById(id); if (el && v && [...el.options].some(o => o.value === v)) el.value = v; };
+        set('teamFilter', q.get('equipo'));
+        set('countryFilter', q.get('pais'));
+        set('positionFilter', q.get('posicion'));
+        if (q.get('jovenes') === '1') document.getElementById('youngPlayers').checked = true;
+    }
     function updateUIAfterLoad() {
+        applyUrlParams();
         uniqueTeams = [...new Set(allPlayersData.map(p => p.team))];
         populateTeamFilter();
         uniqueCountries = getUniqueCountries(allPlayersData);
@@ -939,6 +1303,18 @@ padding:2px 8px;border-radius:999px;font-size:11px}
         updateLastUpdateDisplay();
     }
     
+
+    async function loadBadges() {
+        try {
+            const r = await fetch('https://www.tusoccermanager.com/h63-teambadgesdatabase-html');
+            const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+            doc.querySelectorAll('#shields-list li').forEach(li => {
+                const parts = li.textContent.trim().split(':');
+                if (parts.length >= 2) badgeMap[parts[0].trim()] = parts.slice(1).join(':').trim();
+            });
+        } catch (e) { console.error('Error loading badges:', e); }
+    }
+
     async function loadFlags() {
         try {
             const response = await fetch('https://www.tusoccermanager.com/h86-flagdb-html');
@@ -1131,7 +1507,7 @@ padding:2px 8px;border-radius:999px;font-size:11px}
         document.getElementById('templateCount').textContent = `Plantillas: ${squadCount}`;
     }
     
-    function openComparePopup() {
+    function openComparePopup() { dcSound('compare');
         if (!allPlayersData || allPlayersData.length === 0) {
             alert('Por favor, analiza los datos primero.');
             return;
@@ -1142,7 +1518,7 @@ padding:2px 8px;border-radius:999px;font-size:11px}
         document.getElementById('comparePlayer2').value = '';
         document.getElementById('compareSuggestions1').innerHTML = '';
         document.getElementById('compareSuggestions2').innerHTML = '';
-        document.getElementById('compareTable').innerHTML = '';
+        document.getElementById('compareTable').innerHTML = dcCompareRadar(selectedPlayer1, selectedPlayer2) + ('');
         selectedPlayer1 = null;
         selectedPlayer2 = null;
         compareSelectedSuggestionIndex1 = -1;
@@ -1272,6 +1648,30 @@ padding:2px 8px;border-radius:999px;font-size:11px}
         }
     }
     
+
+    function dcCompareRadar(a, b) {
+        if (!a || !b) return '';
+        const cx = 130, cy = 118, R = 82;
+        const pt = (i, frac) => {
+            const ang = -Math.PI / 2 + i * Math.PI / 2;
+            return (cx + R * frac * Math.cos(ang)).toFixed(1) + ',' + (cy + R * frac * Math.sin(ang)).toFixed(1);
+        };
+        const poly = (pl, color) => {
+            const vals = [pl.st, pl.tk, pl.ps, pl.sh].map(v => Math.min(1, Math.max(0, (v - 5) / 20)));
+            return `<polygon points="${vals.map((v, i) => pt(i, v)).join(' ')}" fill="${color}33" stroke="${color}" stroke-width="2"/>`;
+        };
+        let rings = '';
+        [0.25, 0.5, 0.75, 1].forEach(f => {
+            rings += `<polygon points="${[0,1,2,3].map(i => pt(i, f)).join(' ')}" fill="none" stroke="rgba(255,255,255,.16)"/>`;
+        });
+        const labels = ['GK','DF','MF','FW'].map((t, i) => {
+            const [x, y] = pt(i, 1.16).split(',');
+            return `<text x="${x}" y="${y}" fill="#b9aede" font-size="12" font-weight="800" text-anchor="middle" dominant-baseline="middle">${t}</text>`;
+        }).join('');
+        return `<div class="compare-radar-wrap"><svg viewBox="0 0 260 236" width="250" role="img" aria-label="Eje de atributos">${rings}${labels}${poly(a, '#00e58a')}${poly(b, '#ff3d8a')}</svg>
+            <div><span style="color:#00e58a;font-weight:800">■ ${formatPlayerName(a.name)}</span>&nbsp;&nbsp;<span style="color:#ff3d8a;font-weight:800">■ ${formatPlayerName(b.name)}</span></div></div>`;
+    }
+
     function updateCompareTable() {
         const tableContainer = document.getElementById('compareTable');
         tableContainer.innerHTML = '';
@@ -1417,7 +1817,7 @@ padding:2px 8px;border-radius:999px;font-size:11px}
         const playerKey = player.name.replace(/ /g, '_');
         const profileImage = faceMap[playerKey] || 'https://2img.net/i.imgur.com/7Y9zAkb.png';
         const badgeUrl = player.badge || '';
-        const flagUrl = flagUrls[player.nat.toLowerCase()] || '';
+        const flagUrl = dcFlag(player.nat);
         const countryName = countryMap[player.nat.toLowerCase()] || player.nat;
         return `
             <div style="display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 0.5rem;">
@@ -1882,13 +2282,15 @@ padding:2px 8px;border-radius:999px;font-size:11px}
             lastValue = team.value;
             const badgeUrl = badgeMap[team.team] || '';
             const badgeImg = badgeUrl ? `<img src="${badgeUrl}" alt="${team.team}" style="width: 24px; height: 24px; vertical-align: middle; margin-right: 5px;">` : '';
-            const displayValue = key === 'performance_score' ? Math.floor(team.value) : team.value.toFixed(2).replace('.', ',') + 'M';
+            const displayValue = key === 'performance_score' ? fmtNum(Math.floor(team.value)) : fmtNum(team.value) + 'M';
+            const pct = teams[0] && teams[0].value ? Math.max(3, Math.round(100 * team.value / teams[0].value)) : 0;
             return `
                 <div class="player-stat">
                     <span class="player-rank">${currentRank}º</span>
                     <span>${badgeImg} <a href="javascript:void(0)" onclick="showTeamPopup('${team.team.replace(/'/g, "\\'")}')" class="player-name-link">${team.team}</a></span>
                     <span class="player-stat-value">${displayValue}</span>
                 </div>
+                <div class="team-bar"><i style="width:${pct}%"></i></div>
             `;
         }).join('');
     }
@@ -2007,15 +2409,15 @@ padding:2px 8px;border-radius:999px;font-size:11px}
                 currentRank = index + 1;
             }
             lastValue = value;
-            const flagUrl = flagUrls[p.nat.toLowerCase()] || '';
+            const flagUrl = dcFlag(p.nat);
             const flagImg = flagUrl ? `<img src="${flagUrl}" class="flag-icon" alt="${p.nat}"/>` : '';
             const formattedName = formatPlayerName(p.name);
             const teamAbbr = abbrMap[p.team] || p.team.toUpperCase();
-            let displayValue = key === 'fit' ? p[key] + '%' : 
-                                 key === 'goals_per_minute' ? (p[key] > 0 ? (1 / p[key]).toFixed(0) : '-') : 
-                                 key === 'goals_conceded_ratio' ? (p[key] === Infinity ? 'Imbatido' : Math.ceil(p[key])) : 
-                                 key === 'market_value' ? p[key].toFixed(2).replace('.', ',') + 'M' : 
-                                 key === 'age' ? p.age : p[key];
+            let displayValue = key === 'fit' ? p[key] + '%' :
+                                 key === 'goals_per_minute' ? (p[key] > 0 ? fmtNum(Math.round(1 / p[key])) : '-') :
+                                 key === 'goals_conceded_ratio' ? (p[key] === Infinity ? 'Imbatido' : fmtNum(Math.ceil(p[key]))) :
+                                 key === 'market_value' ? fmtNum(p[key]) + 'M' :
+                                 key === 'age' ? p.age : fmtNum(p[key]);
             
             // Reemplazar "undefined" por "-"
             if (displayValue === undefined || displayValue === 'undefined') {
@@ -2033,7 +2435,7 @@ padding:2px 8px;border-radius:999px;font-size:11px}
     }
     
     function renderDreamTeamPlayer(player, position) {
-        const flagUrl = flagUrls[player.nat.toLowerCase()] || '';
+        const flagUrl = dcFlag(player.nat);
         const flagImg = flagUrl ? `<img src="${flagUrl}" class="flag-icon" alt="${player.nat}"/>` : '';
         const formattedName = formatPlayerName(player.name);
         const teamAbbr = abbrMap[player.team] || player.team.toUpperCase();
@@ -2164,7 +2566,7 @@ padding:2px 8px;border-radius:999px;font-size:11px}
             <div id="search-results">
         `;
         matchedPlayers.forEach(player => {
-            const flagUrl = flagUrls[player.nat.toLowerCase()] || '';
+            const flagUrl = dcFlag(player.nat);
             const flagImg = flagUrl ? `<img src="${flagUrl}" class="flag-icon" alt="${player.nat}"/>` : '';
             const formattedName = formatPlayerName(player.name);
             content += `
@@ -2260,7 +2662,7 @@ padding:2px 8px;border-radius:999px;font-size:11px}
             if (!player.name) return;
             const card = document.createElement('div');
             card.className = 'stat-card';
-            const flagUrl = flagUrls[player.nat.toLowerCase()] || '';
+            const flagUrl = dcFlag(player.nat);
             const flagImg = flagUrl ? `<img src="${flagUrl}" class="flag-icon" alt="${player.nat}"/>` : '';
             const formattedName = formatPlayerName(player.name);
             const teamAbbr = abbrMap[player.team] || player.team.toUpperCase();
@@ -2315,6 +2717,16 @@ padding:2px 8px;border-radius:999px;font-size:11px}
             });
         }
         
+        if (hasEnoughPlayers) {
+            const inXI = new Set([topGKDream, ...topDFs, ...topMFs, ...topFWs].map(x => x.name));
+            const rest = filteredData.filter(x => !inXI.has(x.name));
+            const benchGK = getTopPlayers('GK', 1, rest)[0];
+            const benchOut = [...rest].filter(x => x.position !== 'GK')
+                .sort((a, b) => b.performance_score - a.performance_score).slice(0, 4);
+            dreamTeamListContent += `<div class="bench-title">Banquillo</div>`;
+            if (benchGK) dreamTeamListContent += renderDreamTeamPlayer(benchGK, 'GK');
+            benchOut.forEach(x => { dreamTeamListContent += renderDreamTeamPlayer(x, x.position); });
+        }
         dreamTeamListContent += `</div>`;
         dreamTeamListCard.innerHTML = dreamTeamListContent;
         statsGrid.appendChild(dreamTeamListCard);
@@ -2533,7 +2945,7 @@ padding:2px 8px;border-radius:999px;font-size:11px}
         const popup = document.getElementById('playerPopup');
         const content = document.getElementById('playerPopupContent');
         
-        const flagUrl = flagUrls[player.nat.toLowerCase()] || '';
+        const flagUrl = dcFlag(player.nat);
         const flagImg = flagUrl ? `<img src="${flagUrl}" class="flag-icon" alt="${player.nat}"/>` : '';
         
         // Determinar el color de la barra de fit según el valor
@@ -2888,7 +3300,7 @@ padding:2px 8px;border-radius:999px;font-size:11px}
         `;
         
         teamPlayers.forEach(player => {
-            const flagUrl = flagUrls[player.nat.toLowerCase()] || '';
+            const flagUrl = dcFlag(player.nat);
             const flagImg = flagUrl ? `<img src="${flagUrl}" class="flag-icon" alt="${player.nat}"/>` : '';
             const formattedName = formatPlayerName(player.name);
             contentHtml += `
